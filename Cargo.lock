@@ -40,6 +40,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "blockies-engine"
+version = "0.1.0"
+dependencies = [
+ "blockies-validate",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "blockies-ops"
 version = "0.1.0"
 dependencies = [
@@ -51,6 +61,7 @@ dependencies = [
 name = "blockies-validate"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 

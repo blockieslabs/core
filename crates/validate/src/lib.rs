@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 pub const ACTIVE_RUN_STATUSES: &[&str] =
@@ -16,7 +17,7 @@ pub const ORDERED_PRIMITIVES: &[&str] = &[
 ];
 pub const NUMERIC_PRIMITIVES: &[&str] = &["integer", "number", "decimal"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     pub code: String,
     pub message: String,

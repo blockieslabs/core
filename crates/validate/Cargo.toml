@@ -6,4 +6,5 @@ license.workspace = true
 description = "Blockies cross-reference, invariant and authority validation (BCM/BPS/BCS/BTS/BVS/BPR)"
 
 [dependencies]
+serde.workspace = true
 serde_json.workspace = true
