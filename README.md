@@ -28,6 +28,7 @@ Build Node bindings locally:
 ```sh
 cargo build -p blockies-wasm --target wasm32-unknown-unknown --release
 wasm-bindgen --target nodejs --out-dir pkg target/wasm32-unknown-unknown/release/blockies_wasm.wasm
+printf '{"type":"commonjs"}\n' > pkg/package.json
 ```
 
 ## Conformance
