@@ -40,6 +40,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "blockies-ops"
+version = "0.1.0"
+dependencies = [
+ "blockies-benc",
+ "serde_json",
+]
+
+[[package]]
+name = "blockies-validate"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

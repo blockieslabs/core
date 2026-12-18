@@ -10,18 +10,21 @@ time, randomness and threads so the same code can compile to WebAssembly (A1).
 |---|---|
 | `crates/bts` | BTS value type expressions (T-1..T-7), parsed and validated with serde |
 | `crates/benc` | BENC canonical data forms, strict JSON, JCS bytes and definition digests (N-1..N-9) |
+| `crates/validate` | Cross-reference, invariant, value-type and authority validation (BCM/BPS/BCS/BTS/BVS/BPR) |
+| `crates/ops` | Template operations `save_as`, `instantiate`, `fork` (BCS) |
 | `crates/conformance` | Runs the A0 JSON fixtures from `blockieslabs/docs` against the A1 crates |
 
-Planned crates (from `docs/architecture/layers.md` and the implementation plan): `doc`, `validate`,
-`ops`, `engine`, `wasm`. `crates/conformance` grows with one runner per fixture level.
+Planned crates: `engine` (transaction phases, generation commit, trace), `wasm` (handle-based
+binding), and a schema-shape pass generated from `blockies-0.schema.json`.
 
 ## Conformance
 
 The normative test data lives in the docs repository, not here:
 
 - `docs/schema/fixtures/benc-vectors.json` — BENC normalisation, rejection, type and digest vectors
-- `docs/schema/fixtures/schema-mutations.json` — SCH-* JSON Schema mutations (for the future validator)
-- `docs/schema/fixtures/validator-mutations.json` — VAL-* document/command vectors
+- `docs/schema/fixtures/validator-mutations.json` — VAL-* document and command vectors
+- `docs/schema/examples/*.json` — positive Worlds plus `trace-a`, `template-gauge`, `template-origin`
+- `docs/schema/fixtures/schema-mutations.json` — SCH-* JSON Schema mutations (covered by the TS oracle)
 
 Run everything currently implemented:
 
@@ -30,12 +33,15 @@ cargo test --workspace
 cargo run -p blockies-conformance -- ../docs/schema/fixtures/benc-vectors.json
 ```
 
-CI checks out `blockieslabs/docs` and runs the same commands.
+`cargo test --workspace` runs the BENC runner, the validator mutation/authority vectors, positive
+examples, and the operation vectors. CI checks out `blockieslabs/docs` next to the crates and runs
+the same commands. Tests locate fixtures via `BLOCKIES_DOCS`, or by searching `docs/`, `../docs`,
+`../../docs`, `../../../docs`, `../../../../docs`.
 
 ## Determinism rules
 
 - Core crates must not depend on wall-clock time, randomness, filesystem, network, or ambient
-  environment. `crates/conformance` is the only binary that touches files.
+  environment. Test code and `crates/conformance` are the only places that read files.
 - Parsing JSON at boundaries uses `parse_json_strict` for duplicate-key, lone-surrogate and
   non-finite rejection. Floats use ECMAScript/RFC 8785 formatting via shortest round-trip digits
   (`ryu` + `float_roundtrip` parsing).

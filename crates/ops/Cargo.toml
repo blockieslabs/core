@@ -1,0 +1,10 @@
+[package]
+name = "blockies-ops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blockies template document operations (BCS): save_as, instantiate, fork"
+
+[dependencies]
+blockies-benc = { path = "../benc" }
+serde_json.workspace = true

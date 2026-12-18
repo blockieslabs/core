@@ -1,0 +1,9 @@
+[package]
+name = "blockies-validate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blockies cross-reference, invariant and authority validation (BCM/BPS/BCS/BTS/BVS/BPR)"
+
+[dependencies]
+serde_json.workspace = true
