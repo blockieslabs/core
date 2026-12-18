@@ -1,0 +1,10 @@
+[package]
+name = "blockies-bts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blockies core value type expressions (BTS)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

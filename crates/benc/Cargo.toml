@@ -1,0 +1,13 @@
+[package]
+name = "blockies-benc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blockies canonical encoding and definition digests (BENC)"
+
+[dependencies]
+blockies-bts = { path = "../bts" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ryu.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "blockies-conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blockies A1 conformance runner (fixtures from blockieslabs/docs)"
+
+[dependencies]
+blockies-benc = { path = "../benc" }
+blockies-bts = { path = "../bts" }
+serde_json.workspace = true
