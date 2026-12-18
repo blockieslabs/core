@@ -21,3 +21,5 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo run -p blockies-conformance -- docs/schema/fixtures/benc-vectors.json
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check -p blockies-wasm --target wasm32-unknown-unknown

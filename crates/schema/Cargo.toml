@@ -1,0 +1,12 @@
+[package]
+name = "blockies-schema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blockies World document schema-shape validation (JSON Schema 2020-12 subset)"
+build = "build.rs"
+
+[dependencies]
+regex-lite.workspace = true
+serde.workspace = true
+serde_json.workspace = true

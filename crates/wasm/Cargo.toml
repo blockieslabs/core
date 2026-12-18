@@ -1,0 +1,16 @@
+[package]
+name = "blockies-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Handle-based WebAssembly boundary for the Blockies A1 core"
+
+[dependencies]
+blockies-benc = { path = "../benc" }
+blockies-bts = { path = "../bts" }
+blockies-engine = { path = "../engine" }
+blockies-ops = { path = "../ops" }
+blockies-schema = { path = "../schema" }
+blockies-validate = { path = "../validate" }
+serde_json.workspace = true
+wasm-bindgen.workspace = true
