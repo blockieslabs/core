@@ -1271,14 +1271,25 @@ impl Runtime {
                 }
                 reads.insert(port_id.to_owned(), Value::Object(read));
             }
-            let snapshot = json!({
-                "generation": self.generation,
-                "state": field(&run, "state").cloned().unwrap_or(Value::Null),
-                "config": field(&blockie, "config").cloned().unwrap_or(Value::Null),
-                "reads": Value::Object(reads),
-                "inbox": field(&run, "inbox").cloned().unwrap_or_else(|| json!([])),
-                "grant": field(&run, "grant").cloned().unwrap_or(Value::Null),
-            });
+            let mut snapshot_map = Map::new();
+            snapshot_map.insert("generation".into(), json!(self.generation));
+            snapshot_map.insert(
+                "state".into(),
+                field(&run, "state").cloned().unwrap_or(Value::Null),
+            );
+            snapshot_map.insert(
+                "config".into(),
+                field(&blockie, "config").cloned().unwrap_or(Value::Null),
+            );
+            snapshot_map.insert("reads".into(), Value::Object(reads));
+            snapshot_map.insert(
+                "inbox".into(),
+                field(&run, "inbox").cloned().unwrap_or_else(|| json!([])),
+            );
+            if let Some(grant) = field(&run, "grant") {
+                snapshot_map.insert("grant".into(), grant.clone());
+            }
+            let snapshot = Value::Object(snapshot_map);
             let proc_id = proc
                 .as_ref()
                 .and_then(|proc| str_field(proc, "id"))
