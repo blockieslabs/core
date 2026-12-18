@@ -18,6 +18,10 @@ use blockies_validate::{
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+type StepCallback = Box<dyn Fn(&Value) -> Result<Value, String>>;
+type ComputeCallback = Box<dyn Fn(&Value, &Value, &Value) -> Result<Value, String>>;
+type ReducerCallback = Box<dyn Fn(&Value, &Value, &Value) -> Result<(Value, Vec<Value>), String>>;
+
 fn parse_core(text: &str, what: &str) -> Result<Value, String> {
     parse_json_strict(text).map_err(|error| format!("{what}: {error}"))
 }
@@ -45,59 +49,74 @@ fn parse_roles(roles_json: &str) -> Result<BTreeSet<String>, String> {
 }
 
 /// Core handle used natively and wrapped by the WASM boundary.
-#[derive(Debug, Clone)]
 pub struct CoreWorld {
-    doc: Value,
-    generation: u32,
+    runtime: Runtime,
 }
 
 impl CoreWorld {
+    fn from_document(document: Value, generation: u32) -> Self {
+        let mut runtime = Runtime::new(&document, Behaviors::new(), Vec::<String>::new());
+        runtime.set_generation(u64::from(generation));
+        Self { runtime }
+    }
+
     pub fn load(document_json: &str) -> Result<Self, String> {
         let document = parse_core(document_json, "world")?;
         check_document_core(&document)?;
-        Ok(Self {
-            doc: document,
-            generation: 0,
-        })
+        Ok(Self::from_document(document, 0))
+    }
+
+    pub fn restore(document_json: &str, generation: u32) -> Result<Self, String> {
+        let document = parse_core(document_json, "world")?;
+        check_document_core(&document)?;
+        Ok(Self::from_document(document, generation))
     }
 
     pub fn generation(&self) -> u32 {
-        self.generation
+        u32::try_from(self.runtime.generation()).unwrap_or(u32::MAX)
     }
 
     pub fn snapshot(&self) -> String {
-        serde_json::to_string(&self.doc).unwrap_or_else(|_| "null".into())
+        serde_json::to_string(self.runtime.document()).unwrap_or_else(|_| "null".into())
     }
 
     pub fn document(&self) -> &Value {
-        &self.doc
+        self.runtime.document()
     }
 
     pub fn validate_json(&self) -> Result<String, String> {
-        let diagnostics = world_errors(&self.doc, None);
+        let diagnostics = world_errors(self.runtime.document(), None);
         serde_json::to_string(&diagnostics).map_err(|error| error.to_string())
     }
 
     pub fn schema_errors_json(&self) -> Result<String, String> {
-        serde_json::to_string(&schema_errors(&self.doc)).map_err(|error| error.to_string())
+        serde_json::to_string(&schema_errors(self.runtime.document()))
+            .map_err(|error| error.to_string())
+    }
+
+    fn replace_document(&mut self, document: Value) -> Result<(), String> {
+        check_document_core(&document)?;
+        let next_generation = self.runtime.generation() + 1;
+        self.runtime.replace_document(document);
+        self.runtime.set_generation(next_generation);
+        Ok(())
     }
 
     pub fn save_as(&mut self, composite_id: &str, definition_id: &str) -> Result<(), String> {
-        let updated = blockies_ops::save_as(&self.doc, composite_id, definition_id, "1.0.0")
-            .map_err(|error| error.to_string())?;
-        check_document_core(&updated)?;
-        self.doc = updated;
-        self.generation = self.generation.saturating_add(1);
-        Ok(())
+        let updated = blockies_ops::save_as(
+            self.runtime.document(),
+            composite_id,
+            definition_id,
+            "1.0.0",
+        )
+        .map_err(|error| error.to_string())?;
+        self.replace_document(updated)
     }
 
     pub fn fork(&mut self, composite_id: &str) -> Result<(), String> {
-        let updated =
-            blockies_ops::fork(&self.doc, composite_id).map_err(|error| error.to_string())?;
-        check_document_core(&updated)?;
-        self.doc = updated;
-        self.generation = self.generation.saturating_add(1);
-        Ok(())
+        let updated = blockies_ops::fork(self.runtime.document(), composite_id)
+            .map_err(|error| error.to_string())?;
+        self.replace_document(updated)
     }
 
     pub fn instantiate(
@@ -113,9 +132,9 @@ impl CoreWorld {
             _ => None,
         };
         let mut counter = 0usize;
-        let existing = self.doc.clone();
+        let existing = self.runtime.document().clone();
         let (updated, id) = blockies_ops::instantiate(
-            &self.doc,
+            self.runtime.document(),
             &reference,
             |kind| loop {
                 counter += 1;
@@ -129,10 +148,12 @@ impl CoreWorld {
             placement.as_ref(),
         )
         .map_err(|error| error.to_string())?;
-        check_document_core(&updated)?;
-        self.doc = updated;
-        self.generation = self.generation.saturating_add(1);
+        self.replace_document(updated)?;
         Ok(id)
+    }
+
+    pub fn grant_effect(&mut self, name: &str) {
+        self.runtime.grant_effect(name);
     }
 
     pub fn submit_event(
@@ -143,11 +164,48 @@ impl CoreWorld {
     ) -> Result<String, String> {
         let event = parse_core(event_json, "event")?;
         let roles = parse_roles(roles_json)?;
-        let mut runtime = Runtime::new(&self.doc, Behaviors::new(), Vec::<String>::new());
-        let outcome = runtime.submit_event_ex(&event, &roles, owner, false);
-        self.doc = runtime.read_committed();
-        self.generation = u32::try_from(outcome.generation).unwrap_or(u32::MAX);
+        let outcome = self.runtime.submit_event_ex(&event, &roles, owner, false);
         serde_json::to_string(&outcome).map_err(|error| error.to_string())
+    }
+
+    pub fn submit_internal_event(&mut self, event_json: &str) -> Result<String, String> {
+        let event = parse_core(event_json, "event")?;
+        let outcome = self.runtime.submit_internal_event(&event);
+        serde_json::to_string(&outcome).map_err(|error| error.to_string())
+    }
+
+    pub fn next_transaction(&mut self) -> Result<Option<String>, String> {
+        match self.runtime.next_transaction() {
+            None => Ok(None),
+            Some(outcome) => serde_json::to_string(&outcome)
+                .map(Some)
+                .map_err(|error| error.to_string()),
+        }
+    }
+
+    pub fn take_outbox(&mut self) -> Result<String, String> {
+        serde_json::to_string(&self.runtime.take_outbox()).map_err(|error| error.to_string())
+    }
+
+    pub fn register_step_callback(&mut self, process_id: &str, callback: StepCallback) {
+        self.runtime
+            .behaviors_mut()
+            .steps
+            .insert(process_id.to_owned(), callback);
+    }
+
+    pub fn register_compute_callback(&mut self, blueprint_id: &str, callback: ComputeCallback) {
+        self.runtime
+            .behaviors_mut()
+            .computes
+            .insert(blueprint_id.to_owned(), callback);
+    }
+
+    pub fn register_reducer_callback(&mut self, blueprint_id: &str, callback: ReducerCallback) {
+        self.runtime
+            .behaviors_mut()
+            .reducers
+            .insert(blueprint_id.to_owned(), callback);
     }
 }
 
@@ -270,6 +328,125 @@ impl WorldHandle {
             .submit_event(event_json, roles_json, owner)
             .map_err(js_error)
     }
+
+    pub fn restore(document_json: &str, generation: u32) -> Result<WorldHandle, JsValue> {
+        CoreWorld::restore(document_json, generation)
+            .map(|inner| WorldHandle { inner })
+            .map_err(js_error)
+    }
+
+    pub fn submit_internal_event(&mut self, event_json: &str) -> Result<String, JsValue> {
+        self.inner
+            .submit_internal_event(event_json)
+            .map_err(js_error)
+    }
+
+    pub fn next_transaction(&mut self) -> Result<Option<String>, JsValue> {
+        self.inner.next_transaction().map_err(js_error)
+    }
+
+    pub fn take_outbox(&mut self) -> Result<String, JsValue> {
+        self.inner.take_outbox().map_err(js_error)
+    }
+
+    pub fn grant_effect(&mut self, name: &str) {
+        self.inner.grant_effect(name);
+    }
+
+    pub fn register_step(
+        &mut self,
+        process_id: &str,
+        callback: js_sys::Function,
+    ) -> Result<(), JsValue> {
+        let function = callback;
+        self.inner.register_step_callback(
+            process_id,
+            Box::new(move |snapshot| {
+                let arg = string_handle(snapshot)?;
+                let result = function
+                    .call1(&JsValue::NULL, &arg)
+                    .map_err(|error| format!("step adapter threw: {error:?}"))?;
+                let text = result
+                    .as_string()
+                    .ok_or_else(|| "step adapter must return a JSON string".to_owned())?;
+                let outcome: Value = serde_json::from_str(&text)
+                    .map_err(|error| format!("step adapter JSON: {error}"))?;
+                match outcome.get("status").and_then(Value::as_str) {
+                    Some("ok") => Ok(outcome.get("result").cloned().unwrap_or(Value::Null)),
+                    Some(status) => Err(format!(
+                        "step adapter {status}: {}",
+                        outcome.get("error").and_then(Value::as_str).unwrap_or("")
+                    )),
+                    None => Err("step adapter returned an invalid outcome".to_owned()),
+                }
+            }),
+        );
+        Ok(())
+    }
+
+    pub fn register_compute(
+        &mut self,
+        blueprint_id: &str,
+        callback: js_sys::Function,
+    ) -> Result<(), JsValue> {
+        let function = callback;
+        self.inner.register_compute_callback(
+            blueprint_id,
+            Box::new(move |state, config, inputs| {
+                let state_arg = string_handle(state)?;
+                let config_arg = string_handle(config)?;
+                let inputs_arg = string_handle(inputs)?;
+                let result = function
+                    .call3(&JsValue::NULL, &state_arg, &config_arg, &inputs_arg)
+                    .map_err(|error| format!("compute adapter threw: {error:?}"))?;
+                let text = result
+                    .as_string()
+                    .ok_or_else(|| "compute adapter must return a JSON string".to_owned())?;
+                serde_json::from_str(&text)
+                    .map_err(|error| format!("compute adapter JSON: {error}"))
+            }),
+        );
+        Ok(())
+    }
+
+    pub fn register_reducer(
+        &mut self,
+        blueprint_id: &str,
+        callback: js_sys::Function,
+    ) -> Result<(), JsValue> {
+        let function = callback;
+        self.inner.register_reducer_callback(
+            blueprint_id,
+            Box::new(move |state, config, event| {
+                let state_arg = string_handle(state)?;
+                let config_arg = string_handle(config)?;
+                let event_arg = string_handle(event)?;
+                let result = function
+                    .call3(&JsValue::NULL, &state_arg, &config_arg, &event_arg)
+                    .map_err(|error| format!("reducer adapter threw: {error:?}"))?;
+                let text = result
+                    .as_string()
+                    .ok_or_else(|| "reducer adapter must return a JSON string".to_owned())?;
+                let parsed: Value = serde_json::from_str(&text)
+                    .map_err(|error| format!("reducer adapter JSON: {error}"))?;
+                let Some(items) = parsed.as_array() else {
+                    return Err("reducer adapter must return [state, emissions]".to_owned());
+                };
+                if items.len() != 2 {
+                    return Err("reducer adapter must return [state, emissions]".to_owned());
+                }
+                let emissions = items[1].as_array().cloned().unwrap_or_default();
+                Ok((items[0].clone(), emissions))
+            }),
+        );
+        Ok(())
+    }
+}
+
+fn string_handle(value: &Value) -> Result<JsValue, String> {
+    serde_json::to_string(value)
+        .map(|text| JsValue::from_str(&text))
+        .map_err(|error| error.to_string())
 }
 
 #[wasm_bindgen]

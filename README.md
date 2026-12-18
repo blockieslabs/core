@@ -17,9 +17,18 @@ time, randomness and threads so the same code can compile to WebAssembly (A1).
 | `crates/wasm` | Handle-based WASM boundary (`WorldHandle`) plus pure JSON helpers |
 | `crates/conformance` | Runs the A0 JSON fixtures from `blockieslabs/docs` against the A1 crates |
 
-`WorldHandle` keeps the World in memory and exchanges JSON strings at the boundary; script/WASM
-adapter callbacks (A2) will plug into the engine behaviours behind the handle. `crates/wasm`
+`WorldHandle` keeps the World and its engine runtime in memory and exchanges JSON strings at
+the boundary. Hosts can register step/compute/reducer callbacks (`register_step`,
+`register_compute`, `register_reducer`) backed by A2 adapters, grant effects, submit internal
+completion events, drain `next_transaction()`, and take committed outbox entries. `crates/wasm`
 also builds natively for conformance tests and compiles for `wasm32-unknown-unknown`.
+
+Build Node bindings locally:
+
+```sh
+cargo build -p blockies-wasm --target wasm32-unknown-unknown --release
+wasm-bindgen --target nodejs --out-dir pkg target/wasm32-unknown-unknown/release/blockies_wasm.wasm
+```
 
 ## Conformance
 

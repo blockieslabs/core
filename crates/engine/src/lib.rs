@@ -696,6 +696,41 @@ impl Runtime {
         self.doc.clone()
     }
 
+    pub fn document(&self) -> &Value {
+        &self.doc
+    }
+
+    /// Replace the World document after a document operation and invalidate derived runtime state.
+    pub fn replace_document(&mut self, document: Value) {
+        self.doc = document;
+        self.process_outputs.clear();
+        self.read_baselines.clear();
+        self.runtime.ready.clear();
+        self.runtime.pending_events.clear();
+        self.runtime.outbox.clear();
+        self.last_result = None;
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn set_generation(&mut self, generation: u64) {
+        self.generation = generation;
+    }
+
+    pub fn behaviors_mut(&mut self) -> &mut Behaviors {
+        &mut self.behaviors
+    }
+
+    pub fn grant_effect(&mut self, name: &str) {
+        self.runtime.effect_grants.insert(name.to_owned());
+    }
+
+    pub fn submit_internal_event(&mut self, event: &Value) -> TxOutcome {
+        self.submit_event_ex(event, &BTreeSet::new(), false, true)
+    }
+
     pub fn process_outputs(&self) -> &HashMap<String, Value> {
         &self.process_outputs
     }
