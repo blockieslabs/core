@@ -187,6 +187,28 @@ impl CoreWorld {
         serde_json::to_string(&self.runtime.take_outbox()).map_err(|error| error.to_string())
     }
 
+    pub fn deliver_effect_completion_json(
+        &mut self,
+        request_json: &str,
+        status: &str,
+        value_json: &str,
+        error: Option<&str>,
+    ) -> Result<String, String> {
+        if status != "ok" && status != "error" {
+            return Err("effect completion status must be ok or error".into());
+        }
+        let request = parse_core(request_json, "effect request")?;
+        let value = if value_json.trim().is_empty() {
+            Value::Null
+        } else {
+            parse_core(value_json, "effect value")?
+        };
+        let outcome = self
+            .runtime
+            .deliver_effect_completion(&request, status, value, error);
+        serde_json::to_string(&outcome).map_err(|error| error.to_string())
+    }
+
     pub fn register_step_callback(&mut self, process_id: &str, callback: StepCallback) {
         self.runtime
             .behaviors_mut()
@@ -351,6 +373,18 @@ impl WorldHandle {
 
     pub fn grant_effect(&mut self, name: &str) {
         self.inner.grant_effect(name);
+    }
+
+    pub fn deliver_effect_completion(
+        &mut self,
+        request_json: &str,
+        status: &str,
+        value_json: &str,
+        error: Option<String>,
+    ) -> Result<String, JsValue> {
+        self.inner
+            .deliver_effect_completion_json(request_json, status, value_json, error.as_deref())
+            .map_err(js_error)
     }
 
     pub fn register_step(

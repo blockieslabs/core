@@ -116,3 +116,81 @@ fn benc_free_functions_work() {
     assert!(digest.starts_with("sha256:"));
     assert_eq!(digest.len(), 71);
 }
+
+#[test]
+fn delivers_auction_effect_completion_and_ignores_duplicates() {
+    let text = read_text("schema/examples/auction-midnight.json");
+    let mut world = CoreWorld::load(&text).unwrap();
+    world.grant_effect("payment.authorize");
+    world.register_step_callback(
+        "auction.proc.pay",
+        Box::new(|snapshot| {
+            let ports: Vec<&str> = snapshot["inbox"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item["port"].as_str())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let state = snapshot["state"].as_i64().unwrap_or(0) + 1;
+            if ports.contains(&"on_charge") {
+                Ok(serde_json::json!({
+                    "state": state,
+                    "effects": [{
+                        "name": "payment.authorize",
+                        "request": "100",
+                        "idempotencyKey": "pay-42"
+                    }],
+                    "wait": {"reason": "inbox"}
+                }))
+            } else {
+                let result = snapshot["inbox"]
+                    .as_array()
+                    .and_then(|items| items.first())
+                    .and_then(|item| item["payload"]["status"].as_str());
+                Ok(serde_json::json!({
+                    "state": state,
+                    "publish": {"settled": result == Some("ok")},
+                    "wait": {"reason": "inbox"}
+                }))
+            }
+        }),
+    );
+
+    let charge = world
+        .submit_event(
+            r#"{"id":"charge-1","endpoint":{"blockie":"settlement42","port":"on_charge"},"payload":{},"origin":"auctioneer"}"#,
+            r#"["auctioneer"]"#,
+            false,
+        )
+        .unwrap();
+    let charge_value: Value = serde_json::from_str(&charge).unwrap();
+    assert_eq!(charge_value["status"], "committed");
+    assert_eq!(charge_value["generation"], 1);
+    let outbox: Value = serde_json::from_str(&world.take_outbox().unwrap()).unwrap();
+    assert_eq!(outbox.as_array().unwrap().len(), 1);
+    let request = serde_json::to_string(&outbox[0]).unwrap();
+
+    let completed = world
+        .deliver_effect_completion_json(&request, "ok", "true", None)
+        .unwrap();
+    let completed_value: Value = serde_json::from_str(&completed).unwrap();
+    assert_eq!(completed_value["status"], "committed");
+    assert_eq!(completed_value["generation"], 2);
+    let snapshot: Value = serde_json::from_str(&world.snapshot()).unwrap();
+    assert_eq!(snapshot["runs"]["R_pay"]["state"], 2);
+
+    let duplicate = world
+        .deliver_effect_completion_json(&request, "ok", "true", None)
+        .unwrap();
+    let duplicate_value: Value = serde_json::from_str(&duplicate).unwrap();
+    assert_eq!(duplicate_value["status"], "duplicate_ignored");
+    assert_eq!(duplicate_value["generation"], 2);
+    assert_eq!(world.generation(), 2);
+    assert!(world
+        .deliver_effect_completion_json(&request, "maybe", "null", None)
+        .is_err());
+}
+
