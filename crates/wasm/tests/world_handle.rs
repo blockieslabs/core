@@ -193,4 +193,3 @@ fn delivers_auction_effect_completion_and_ignores_duplicates() {
         .deliver_effect_completion_json(&request, "maybe", "null", None)
         .is_err());
 }
-
